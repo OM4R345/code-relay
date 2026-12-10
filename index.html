@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Code Relay</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, sans-serif; background: #f4f5f7; color: #111; padding: 12px; }
+  .bar { display: flex; gap: 8px; margin-bottom: 8px; }
+  button { padding: 8px 14px; border: 0; border-radius: 8px; background: #2563eb; color: #fff; font-size: 15px; cursor: pointer; }
+  button.alt { background: #475569; }
+  textarea { width: 100%; height: 160px; padding: 10px; border-radius: 8px; border: 1px solid #cbd5e1;
+             font: 14px/1.5 ui-monospace, Consolas, monospace; direction: ltr; text-align: left; resize: vertical; }
+  .msg { background: #fff; border-radius: 10px; padding: 10px; margin-top: 10px; border: 1px solid #e2e8f0; }
+  .txt { margin: 0 0 8px; font: 14px/1.5 ui-monospace, Consolas, monospace; direction: ltr; text-align: left;
+         white-space: pre-wrap; word-break: break-word; cursor: pointer;
+         display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .txt.open { display: block; -webkit-line-clamp: unset; line-clamp: unset; }
+  #panel { position: fixed; top: 0; right: 0; height: 100%; width: min(440px, 100%); z-index: 1;
+           background: #eef2f7; box-shadow: -4px 0 16px rgba(0,0,0,.25); padding: 12px; overflow-y: auto; display: none; }
+  #panel.show { display: block; }
+</style>
+</head>
+<body>
+  <textarea id="input" placeholder="الصق الكود هنا..."></textarea>
+  <div class="bar" style="margin-top:8px">
+    <button id="send">إرسال</button>
+    <button id="showCache" class="alt">عرض الكاش</button>
+  </div>
+
+  <div id="feed"></div>
+
+  <aside id="panel">
+    <button id="closePanel" class="alt">إغلاق</button>
+    <div id="cacheList"></div>
+  </aside>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    if (typeof io === 'undefined') {
+      document.body.insertAdjacentHTML('afterbegin',
+        '<p style="color:#b91c1c;font-weight:bold">socket.io غير محمّل: افتح الصفحة من رابط السيرفر (http://localhost:3000 أو رابط render) وليس من الملف مباشرة.</p>');
+      throw new Error('socket.io client not loaded - open the page via the server URL');
+    }
+    const socket = io();
+    const feed = document.getElementById('feed');
+    const cacheList = document.getElementById('cacheList');
+    const input = document.getElementById('input');
+    const panel = document.getElementById('panel');
+
+    function copyText(text) {
+      if (navigator.clipboard && window.isSecureContext) {
+        return navigator.clipboard.writeText(text);
+      }
+      // بديل عند عدم وجود https (شبكة محلية)
+      const t = document.createElement('textarea');
+      t.value = text;
+      document.body.appendChild(t);
+      t.select();
+      document.execCommand('copy');
+      t.remove();
+    }
+
+    function buildMsg(text) {
+      const box = document.createElement('div');
+      box.className = 'msg';
+
+      const p = document.createElement('pre');
+      p.className = 'txt';
+      p.textContent = text; // textContent: الكود يبقى كما هو
+      p.onclick = () => p.classList.toggle('open');
+
+      const btn = document.createElement('button');
+      btn.textContent = 'نسخ';
+      btn.onclick = () => {
+        copyText(text);
+        btn.textContent = 'تم ✓';
+        setTimeout(() => (btn.textContent = 'نسخ'), 1000);
+      };
+
+      box.append(p, btn);
+      return box;
+    }
+
+    socket.on('history', (list) => {
+      feed.innerHTML = '';
+      list.forEach((m) => feed.prepend(buildMsg(m)));
+    });
+
+    socket.on('message', (m) => feed.prepend(buildMsg(m)));
+
+    socket.on('cache', (list) => {
+      cacheList.innerHTML = '';
+      list.slice().reverse().forEach((m) => cacheList.append(buildMsg(m)));
+    });
+
+    document.getElementById('send').onclick = () => {
+      if (!input.value) return;
+      socket.emit('message', input.value);
+      input.value = '';
+    };
+
+    document.getElementById('showCache').onclick = () => {
+      socket.emit('get-cache');
+      panel.classList.add('show');
+    };
+    document.getElementById('closePanel').onclick = () => panel.classList.remove('show');
+  </script>
+</body>
+</html>
