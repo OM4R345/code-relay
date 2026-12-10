@@ -2,6 +2,7 @@ const express = require('express');
 const http = require('http');
 const path = require('path');
 const { Server } = require('socket.io');
+const os = require('os');
 
 const app = express();
 const server = http.createServer(app);
@@ -48,3 +49,15 @@ io.on('connection', (socket) => {
 
 const PORT = process.env.PORT || 3000;
 server.listen(PORT, () => console.log(`Running on port ${PORT}`));
+server.listen(PORT, () => {
+  console.log(`Running on port ${PORT}`);
+  try {
+    for (const list of Object.values(os.networkInterfaces())) {
+      for (const i of list) {
+        if (i.family === 'IPv4' && !i.internal) {
+         console.log(`http://${i.address}:${PORT}`);
+        }
+      }
+    }
+  } catch {}
+});
