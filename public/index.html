@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ar" dir="rtl">
+<html lang="en" dir="ltr">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -7,32 +7,45 @@
 <style>
   * { box-sizing: border-box; }
   body { margin: 0; font-family: system-ui, sans-serif; background: #f4f5f7; color: #111; padding: 12px; }
-  .bar { display: flex; gap: 8px; margin-bottom: 8px; }
   button { padding: 8px 14px; border: 0; border-radius: 8px; background: #2563eb; color: #fff; font-size: 15px; cursor: pointer; }
   button.alt { background: #475569; }
-  textarea { width: 100%; height: 160px; padding: 10px; border-radius: 8px; border: 1px solid #cbd5e1;
-             font: 14px/1.5 ui-monospace, Consolas, monospace; direction: ltr; text-align: left; resize: vertical; }
+  button.danger { background: #dc2626; }
+
+  /* WhatsApp-like input: starts as one line, grows with its content */
+  #input { display: block; width: 100%; height: auto; min-height: 44px; max-height: 45vh;
+           padding: 10px 16px; border-radius: 22px; border: 1px solid #cbd5e1; background: #fff;
+           font: 14px/1.5 ui-monospace, Consolas, monospace; direction: ltr; text-align: left;
+           resize: none; overflow-y: auto; outline: none; }
+  #input:focus { border-color: #2563eb; }
+
+  /* buttons keep their original (right-to-left) order */
+  .bar, .btns { display: flex; gap: 8px; direction: rtl; }
+  .bar { margin: 8px 0; }
+
   .msg { background: #fff; border-radius: 10px; padding: 10px; margin-top: 10px; border: 1px solid #e2e8f0; }
   .txt { margin: 0 0 8px; font: 14px/1.5 ui-monospace, Consolas, monospace; direction: ltr; text-align: left;
          white-space: pre-wrap; word-break: break-word; cursor: pointer;
          display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
   .txt.open { display: block; -webkit-line-clamp: unset; line-clamp: unset; }
+
   #panel { position: fixed; top: 0; right: 0; height: 100%; width: min(440px, 100%); z-index: 1;
            background: #eef2f7; box-shadow: -4px 0 16px rgba(0,0,0,.25); padding: 12px; overflow-y: auto; display: none; }
   #panel.show { display: block; }
+  .empty { color: #64748b; margin-top: 12px; }
 </style>
 </head>
 <body>
-  <textarea id="input" placeholder="الصق الكود هنا..."></textarea>
-  <div class="bar" style="margin-top:8px">
-    <button id="send">إرسال</button>
-    <button id="showCache" class="alt">عرض الكاش</button>
+  <textarea id="input" rows="1" placeholder="Paste your code here..."></textarea>
+  <div class="bar">
+    <button id="send">Send</button>
+    <button id="showCache" class="alt">Show cache</button>
+    <button id="clearAll" class="danger">Clear all</button>
   </div>
 
   <div id="feed"></div>
 
   <aside id="panel">
-    <button id="closePanel" class="alt">إغلاق</button>
+    <button id="closePanel" class="alt">Close</button>
     <div id="cacheList"></div>
   </aside>
 
@@ -40,7 +53,7 @@
   <script>
     if (typeof io === 'undefined') {
       document.body.insertAdjacentHTML('afterbegin',
-        '<p style="color:#b91c1c;font-weight:bold">socket.io غير محمّل: افتح الصفحة من رابط السيرفر (http://localhost:3000 أو رابط render) وليس من الملف مباشرة.</p>');
+        '<p style="color:#b91c1c;font-weight:bold">socket.io is not loaded: open the page from the server URL (http://localhost:3000 or your Render URL), not directly from the file.</p>');
       throw new Error('socket.io client not loaded - open the page via the server URL');
     }
     const socket = io();
@@ -49,11 +62,19 @@
     const input = document.getElementById('input');
     const panel = document.getElementById('panel');
 
+    // grow / shrink the textarea with its content
+    function autoSize() {
+      input.style.height = 'auto';
+      input.style.height = input.scrollHeight + 2 + 'px';
+    }
+    input.addEventListener('input', autoSize);
+    autoSize();
+
     function copyText(text) {
       if (navigator.clipboard && window.isSecureContext) {
         return navigator.clipboard.writeText(text);
       }
-      // بديل عند عدم وجود https (شبكة محلية)
+      // fallback for plain http (local network)
       const t = document.createElement('textarea');
       t.value = text;
       document.body.appendChild(t);
@@ -62,24 +83,34 @@
       t.remove();
     }
 
-    function buildMsg(text) {
+    function buildMsg({ id, text }) {
       const box = document.createElement('div');
       box.className = 'msg';
+      box.dataset.id = id;
 
       const p = document.createElement('pre');
       p.className = 'txt';
-      p.textContent = text; // textContent: الكود يبقى كما هو
+      p.textContent = text; // textContent keeps the code exactly as written
       p.onclick = () => p.classList.toggle('open');
 
-      const btn = document.createElement('button');
-      btn.textContent = 'نسخ';
-      btn.onclick = () => {
+      const copy = document.createElement('button');
+      copy.textContent = 'Copy';
+      copy.onclick = () => {
         copyText(text);
-        btn.textContent = 'تم ✓';
-        setTimeout(() => (btn.textContent = 'نسخ'), 1000);
+        copy.textContent = 'Copied ✓';
+        setTimeout(() => (copy.textContent = 'Copy'), 1000);
       };
 
-      box.append(p, btn);
+      const del = document.createElement('button');
+      del.textContent = 'Delete';
+      del.className = 'danger';
+      del.onclick = () => socket.emit('delete', id);
+
+      const btns = document.createElement('div');
+      btns.className = 'btns';
+      btns.append(copy, del);
+
+      box.append(p, btns);
       return box;
     }
 
@@ -90,8 +121,23 @@
 
     socket.on('message', (m) => feed.prepend(buildMsg(m)));
 
+    // a message was deleted (from any device): remove it everywhere
+    socket.on('deleted', (id) => {
+      document.querySelectorAll('.msg[data-id="' + id + '"]').forEach((el) => el.remove());
+    });
+
+    // everything was cleared (from any device)
+    socket.on('cleared', () => {
+      feed.innerHTML = '';
+      cacheList.innerHTML = '<p class="empty">Cache is empty</p>';
+    });
+
     socket.on('cache', (list) => {
       cacheList.innerHTML = '';
+      if (!list.length) {
+        cacheList.innerHTML = '<p class="empty">Cache is empty</p>';
+        return;
+      }
       list.slice().reverse().forEach((m) => cacheList.append(buildMsg(m)));
     });
 
@@ -99,7 +145,10 @@
       if (!input.value) return;
       socket.emit('message', input.value);
       input.value = '';
+      autoSize();
     };
+
+    document.getElementById('clearAll').onclick = () => socket.emit('clear');
 
     document.getElementById('showCache').onclick = () => {
       socket.emit('get-cache');
@@ -109,3 +158,4 @@
   </script>
 </body>
 </html>
+
